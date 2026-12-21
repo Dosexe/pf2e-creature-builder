@@ -1444,10 +1444,16 @@ export class CreatureBuilderForm extends HandlebarsApplicationMixin(
      * Each one is keyed by statistic and formatted as a manual override,
      * so the form keeps a +2 instead of snapping it to the closest tier.
      * A value that equals its tier's table value is left out.
+     * A creature whose level is not in the tables has none.
      */
     detectActorOverrides(): Record<string, string> {
         const overrides: Record<string, string> = {}
         const level = this.detectionLevel()
+        // Outside the tables there is no tier to compare against.
+        const actorLevel = String(
+            foundry.utils.getProperty(this.actor, 'system.details.level.value'),
+        )
+        if (actorLevel !== level) return overrides
         const system = getCreatureSystem()
 
         for (const [key, value] of Object.entries(this.actorStatValues())) {

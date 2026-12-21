@@ -820,6 +820,19 @@ describe('CreatureBuilderForm', () => {
         )
     })
 
+    it('keeps no values for a creature whose level is not in the tables', () => {
+        const actor = buildActor({
+            system: {
+                details: { level: { value: 25 } },
+                abilities: { str: { mod: 2 } },
+                attributes: { hp: { max: 27 } },
+            },
+        })
+        expect(new CreatureBuilderForm(actor).detectActorOverrides()).toEqual(
+            {},
+        )
+    })
+
     it('skips values that are not whole numbers', () => {
         const actor = buildActor({
             system: {

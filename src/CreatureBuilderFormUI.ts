@@ -109,6 +109,9 @@ interface CreatureBuilderFormConfig {
 
 const MANUAL_ATTACKS_PRESENT = 'manualAttacksPresent'
 
+/** Statistics whose manual value stays at 1 or more when the level changes. */
+const POSITIVE_STATS = new Set<string>([Statistics.hp, Statistics.ac])
+
 /**
  * Read the controls Foundry would discard when it replaces the form markup.
  */
@@ -2650,7 +2653,10 @@ class CreatureBuilderFormUI {
         const current = parseSignedInteger(value)
         if (before === undefined || after === undefined) return undefined
         if (current === undefined) return undefined
-        return displayEditedNumber(stat, String(current + after - before))
+        let scaled = current + after - before
+        // Hit Points and Armor Class cannot drop below 1.
+        if (POSITIVE_STATS.has(stat)) scaled = Math.max(1, scaled)
+        return displayEditedNumber(stat, String(scaled))
     }
 
     private clearAllOverrides(): void {
@@ -3051,6 +3057,8 @@ class CreatureBuilderFormUI {
         ) as HTMLSelectElement
         if (levelSelect) {
             levelSelect.addEventListener('change', () => {
+                // An open editor still shows the old formula and would write it back.
+                this.closeDamageEditor()
                 this.scaleOverridesForLevel(
                     this.previewLevel,
                     this.currentLevel(),

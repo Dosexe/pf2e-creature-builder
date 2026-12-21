@@ -4387,6 +4387,28 @@ describe('Manual Input', () => {
         ui.destroy()
     })
 
+    it('keeps Hit Points at 1 or more when the level drops', () => {
+        const { ui, hpBadge } = startDetected({
+            detectedStats: { [Statistics.hp]: Options.low },
+            detectedOverrides: { [Statistics.hp]: '1' },
+        })
+        changeLevel('-1')
+        expect(overrideInput(Statistics.hp)?.value).toBe('1')
+        expect(hpBadge.textContent).toBe('1')
+        ui.destroy()
+    })
+
+    it('closes the damage editor when the level changes', () => {
+        const { ui, manual, damageBadge } = start()
+        enableManual(manual)
+        damageBadge.click()
+        const editor = document.querySelector('.damage-editor') as HTMLElement
+        expect(editor.hidden).toBe(false)
+        changeLevel('5')
+        expect(editor.hidden).toBe(true)
+        ui.destroy()
+    })
+
     it('leaves overrides alone when the same level is chosen again', () => {
         const { ui } = startDetected({
             detectedOverrides: { [Statistics.str]: '+2' },
