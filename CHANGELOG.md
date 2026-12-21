@@ -9,6 +9,11 @@ All notable changes to the PF2E Creature Builder module are documented here.
 ### Added
 
 - A creature image editor for selecting portrait and token images.
+- Building from an existing creature keeps statistics that fall between two tiers. The dropdown shows the closest tier, and the badge keeps the creature's own value as a Manual Input edit. A level 2 creature with Strength +2 stays at +2 instead of Moderate's +3. Attributes, Hit Points, Perception, Armor Class, saves, and skills are covered.
+
+### Changed
+
+- Changing the level keeps each Manual Input value the same distance from its tier, as copied attacks do. Before, the typed value was replaced by the tier's table value. Strike damage keeps its die size and scales its dice count and bonus.
 
 ### Fixed
 

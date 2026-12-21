@@ -41,6 +41,8 @@ When starting from an **existing creature**, the new creature will **inherit all
 - Immunities, resistances, and weaknesses
 - Portrait and token image
 
+A statistic that falls between two tiers keeps the creature's own number. Its dropdown shows the closest tier, and its badge shows the exact value as a Manual Input edit, so **Manual Input** starts on. A level 2 creature with Strength +2 shows Moderate with a +2 badge, where Moderate alone would be +3. This covers attributes, Hit Points, Perception, Armor Class, saves, and skills. Pick a tier from the dropdown to use its table value instead.
+
 Existing strikes are listed under **Strikes** with the attack name and the closest attack-bonus and damage tiers. On submit, each listed attack is copied from the original strike. Traits (including melee or ranged), attack effects, and extra damage such as persistent and splash stay as they were.
 
 If the resulting creature is a **spellcaster of a higher level than the base creature**, the module will automatically grant additional spell slots:
@@ -122,7 +124,7 @@ A resistance or weakness has a number and a recommended range for the current le
 
 Saving a value moves that row's Extreme, High, Moderate, or other menu to the closest creature-building tier. Submit uses the typed value. If you edited only an attack's bonus or only its damage, the other one still comes from its tier.
 
-Changing the dropdown by hand clears that edit and shows the table value again. Changing the level drops the typed number and uses the detected tier's table value for the new level. A value detected as High becomes the High value at the new level. A roadmap still replaces the stats it sets. Lore skills and extra attacks keep the tier detected from the typed value and use that tier's table value for the current level, the same way a level change does. Typed values and the Manual Input checkbox stay when the form re-renders. Turning **Manual Input** or **Show Bonuses** off clears every edit, and hiding bonuses also hides Manual Input. **Reset to Defaults** clears every edit.
+Changing the dropdown by hand clears that edit and shows the table value again. Changing the level keeps each typed value the same distance from its tier, the same way copied attacks scale. Strength +2 at level 2 is one below Moderate's +3, so at level 5, where Moderate is +4, it becomes +3. A typed damage formula keeps its die size, and its dice count and bonus change by as much as the tier's do. A roadmap clears every edit. The stats it sets take the roadmap's tiers, and lore skills and extra attacks keep the tier detected from the typed value and show that tier's table value. Typed values and the Manual Input checkbox stay when the form re-renders. Turning **Manual Input** or **Show Bonuses** off clears every edit, and hiding bonuses also hides Manual Input. **Reset to Defaults** clears every edit.
 
 ### Strikes
 

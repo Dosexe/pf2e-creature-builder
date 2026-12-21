@@ -774,6 +774,78 @@ describe('CreatureBuilderForm', () => {
         expect(detected[Statistics.spellcasting]).toBe(Options.high)
     })
 
+    it('keeps exact values that fall between tiers as manual overrides', () => {
+        const actor = buildActor({
+            system: {
+                details: { level: { value: 2 } },
+                abilities: {
+                    str: { mod: 2 },
+                    dex: { mod: 3 },
+                    con: { mod: -4 },
+                },
+                attributes: { hp: { max: 27 }, ac: { value: 17 } },
+                perception: { mod: 9 },
+                saves: {
+                    fortitude: { value: 8 },
+                    reflex: { value: 10 },
+                    will: { value: 6 },
+                },
+                skills: { athletics: { base: 6 }, stealth: { base: 7 } },
+            },
+        })
+        const form = new CreatureBuilderForm(actor)
+
+        expect(form.detectActorStats()[Statistics.str]).toBe(Options.moderate)
+        expect(form.detectActorOverrides()).toEqual({
+            [Statistics.str]: '+2',
+            [Statistics.hp]: '27',
+            [Statistics.per]: '+9',
+            [Statistics.ref]: '+10',
+            [Statistics.wil]: '+6',
+            [Statistics.athletics]: '+6',
+        })
+    })
+
+    it('has no overrides when every value matches its tier', () => {
+        const actor = buildActor({
+            system: {
+                details: { level: { value: 2 } },
+                abilities: { str: { mod: 3 } },
+                attributes: { hp: { max: 30 }, ac: { value: 18 } },
+                perception: { mod: 11 },
+            },
+        })
+        expect(new CreatureBuilderForm(actor).detectActorOverrides()).toEqual(
+            {},
+        )
+    })
+
+    it('keeps no values for a creature whose level is not in the tables', () => {
+        const actor = buildActor({
+            system: {
+                details: { level: { value: 25 } },
+                abilities: { str: { mod: 2 } },
+                attributes: { hp: { max: 27 } },
+            },
+        })
+        expect(new CreatureBuilderForm(actor).detectActorOverrides()).toEqual(
+            {},
+        )
+    })
+
+    it('skips values that are not whole numbers', () => {
+        const actor = buildActor({
+            system: {
+                details: { level: { value: 2 } },
+                abilities: { str: { mod: 2.5 } },
+                perception: { mod: 'high' },
+            },
+        })
+        expect(new CreatureBuilderForm(actor).detectActorOverrides()).toEqual(
+            {},
+        )
+    })
+
     it('ignores Starfinder ability-modifier placeholders that are not authored skills', () => {
         const game = (globalThis as { game: { system?: { id: string } } }).game
         game.system = { id: 'sf2e' }

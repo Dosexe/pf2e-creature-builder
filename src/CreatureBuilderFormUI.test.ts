@@ -4221,18 +4221,94 @@ describe('Manual Input', () => {
         ui.destroy()
     })
 
-    it('scales a typed value to its detected tier when the level changes', () => {
+    const startDetected = (
+        config: Partial<ConstructorParameters<typeof CreatureBuilderFormUI>[0]>,
+        hideBonuses = false,
+    ) => {
+        vi.useFakeTimers()
+        const controls = mount()
+        if (hideBonuses) controls.show.checked = false
+        const ui = new CreatureBuilderFormUI(buildConfig(config))
+        ui.initialize()
+        vi.runAllTimers()
+        return { ui, ...controls }
+    }
+
+    it('keeps a detected value that falls between tiers', () => {
+        const { ui, manual, str, strBadge, ability } = startDetected({
+            detectedStats: { [Statistics.str]: Options.moderate },
+            detectedOverrides: { [Statistics.str]: '+2' },
+        })
+
+        expect(str.value).toBe(Options.moderate)
+        expect(strBadge.textContent).toBe('+2')
+        expect(ability.textContent).toContain('+2')
+        expect(overrideInput(Statistics.str)?.value).toBe('+2')
+        expect(manual.checked).toBe(true)
+        expect(strBadge.classList.contains('stat-value-badge--editable')).toBe(
+            true,
+        )
+
+        str.value = Options.low
+        str.dispatchEvent(new Event('change'))
+        expect(strBadge.textContent).toBe('+1')
+        expect(overrideInput(Statistics.str)).toBeNull()
+        ui.destroy()
+    })
+
+    it('leaves Manual Input off when the creature has no in-between values', () => {
+        const { ui, manual, strBadge } = startDetected({
+            detectedStats: { [Statistics.str]: Options.moderate },
+            detectedOverrides: {},
+        })
+        expect(strBadge.textContent).toBe('+3')
+        expect(overrideInput(Statistics.str)).toBeNull()
+        expect(manual.checked).toBe(false)
+        ui.destroy()
+    })
+
+    it('skips a detected value for a statistic the form does not show', () => {
+        const { ui, manual } = startDetected({
+            detectedOverrides: { 'PF2EMONSTERMAKER.notAStat': '+2' },
+        })
+        expect(overrideInput('PF2EMONSTERMAKER.notAStat')).toBeNull()
+        expect(manual.checked).toBe(false)
+        ui.destroy()
+    })
+
+    it('keeps a detected value but leaves Manual Input off while bonuses are hidden', () => {
+        const { ui, manual } = startDetected(
+            { detectedOverrides: { [Statistics.str]: '+2' } },
+            true,
+        )
+        expect(overrideInput(Statistics.str)?.value).toBe('+2')
+        expect(manual.checked).toBe(false)
+        ui.destroy()
+    })
+
+    it('restores the previous render instead of reapplying detected values', () => {
+        const { ui, strBadge } = startDetected({
+            detectedStats: { [Statistics.str]: Options.moderate },
+            detectedOverrides: { [Statistics.str]: '+2' },
+            preservedControls: { toggleManualInput: 'false' },
+        })
+        expect(overrideInput(Statistics.str)).toBeNull()
+        expect(strBadge.textContent).toBe('+3')
+        ui.destroy()
+    })
+
+    it('keeps a typed value the same distance from its tier when the level changes', () => {
         const { ui, manual, str, strBadge } = start()
         enableManual(manual)
-        commitBadge(strBadge, '+4')
-        expect(str.value).toBe(Options.high)
+        commitBadge(strBadge, '+2')
+        expect(str.value).toBe(Options.moderate)
 
         ui.addLoreSkill('Forest')
         const lore = document.querySelector('.loreEntry')!
         const loreBadge = lore.querySelector('.stat-value-badge') as HTMLElement
         const loreSelect = lore.querySelector('select') as HTMLSelectElement
-        commitBadge(loreBadge, '+10')
-        expect(loreSelect.value).toBe(Options.extreme)
+        commitBadge(loreBadge, '+8')
+        expect(loreSelect.value).toBe(Options.high)
 
         ui.addAttack('Claw')
         const attack = document.querySelector('.attackEntry')!
@@ -4245,7 +4321,7 @@ describe('Manual Input', () => {
         const damageSelect = attack.querySelector(
             'select[name="attackDamage0"]',
         ) as HTMLSelectElement
-        commitBadge(bonusBadge, '11')
+        commitBadge(bonusBadge, '10')
         attackDamage.click()
         const editor = document.querySelector('.damage-editor') as HTMLElement
         ;(
@@ -4269,18 +4345,108 @@ describe('Manual Input', () => {
         level.value = '5'
         level.dispatchEvent(new Event('change'))
 
-        expect(str.value).toBe(Options.high)
-        expect(strBadge.textContent).toBe('+5')
-        expect(overrideInput(Statistics.str)).toBeNull()
-        expect(loreSelect.value).toBe(Options.extreme)
-        expect(loreBadge.textContent).toBe('+16')
-        expect(overrideInput('loreLevel0')).toBeNull()
+        // Moderate +3 -> +4, one below it either side
+        expect(str.value).toBe(Options.moderate)
+        expect(strBadge.textContent).toBe('+3')
+        expect(overrideInput(Statistics.str)?.value).toBe('+3')
+        // High +7 -> +13, one above it either side
+        expect(loreSelect.value).toBe(Options.high)
+        expect(loreBadge.textContent).toBe('+14')
+        expect(overrideInput('loreLevel0')?.value).toBe('+14')
+        // Extreme +11 -> +17, one below it either side
         expect(bonusSelect.value).toBe(Options.extreme)
-        expect(bonusBadge.textContent).toBe('+17')
-        expect(overrideInput('attackBonus0')).toBeNull()
+        expect(bonusBadge.textContent).toBe('+16')
+        expect(overrideInput('attackBonus0')?.value).toBe('+16')
+        // High 1d6+3 -> 2d8+7: one more die, +4, die size kept
         expect(damageSelect.value).toBe(Options.high)
-        expect(attackDamage.textContent).toBe('2d8+7')
-        expect(overrideInput('attackDamage0')).toBeNull()
+        expect(attackDamage.textContent).toBe('3d6+3')
+        expect(overrideInput('attackDamage0')?.value).toBe('3d6+3')
+        ui.destroy()
+    })
+
+    const changeLevel = (value: string) => {
+        const level = document.getElementById(
+            'creatureBuilderLevel',
+        ) as HTMLSelectElement
+        level.value = value
+        level.dispatchEvent(new Event('change'))
+    }
+
+    it('scales a detected in-between value when the level changes', () => {
+        const { ui, str, strBadge } = startDetected({
+            detectedStats: { [Statistics.str]: Options.moderate },
+            detectedOverrides: { [Statistics.str]: '+2' },
+        })
+        changeLevel('5')
+        expect(str.value).toBe(Options.moderate)
+        expect(strBadge.textContent).toBe('+3')
+
+        changeLevel('1')
+        expect(strBadge.textContent).toBe('+2')
+        expect(overrideInput(Statistics.str)?.value).toBe('+2')
+        ui.destroy()
+    })
+
+    it('keeps Hit Points at 1 or more when the level drops', () => {
+        const { ui, hpBadge } = startDetected({
+            detectedStats: { [Statistics.hp]: Options.low },
+            detectedOverrides: { [Statistics.hp]: '1' },
+        })
+        changeLevel('-1')
+        expect(overrideInput(Statistics.hp)?.value).toBe('1')
+        expect(hpBadge.textContent).toBe('1')
+        ui.destroy()
+    })
+
+    it('closes the damage editor when the level changes', () => {
+        const { ui, manual, damageBadge } = start()
+        enableManual(manual)
+        damageBadge.click()
+        const editor = document.querySelector('.damage-editor') as HTMLElement
+        expect(editor.hidden).toBe(false)
+        changeLevel('5')
+        expect(editor.hidden).toBe(true)
+        ui.destroy()
+    })
+
+    it('leaves overrides alone when the same level is chosen again', () => {
+        const { ui } = startDetected({
+            detectedOverrides: { [Statistics.str]: '+2' },
+        })
+        changeLevel('1')
+        expect(overrideInput(Statistics.str)?.value).toBe('+2')
+        ui.destroy()
+    })
+
+    it('clears an override it cannot read when the level changes', () => {
+        const { ui, strBadge } = startDetected({
+            preservedControls: { [`manualOverride.${Statistics.str}`]: 'abc' },
+        })
+        changeLevel('5')
+        expect(overrideInput(Statistics.str)).toBeNull()
+        expect(strBadge.textContent).toBe('+4')
+        ui.destroy()
+    })
+
+    it('scales an override without a badge from its statistic select', () => {
+        const { ui, strBadge } = startDetected({
+            detectedOverrides: { [Statistics.dex]: '+2' },
+        })
+        strBadge.remove()
+        changeLevel('5')
+        expect(overrideInput(Statistics.dex)?.value).toBe('+3')
+        ui.destroy()
+    })
+
+    it('clears an override whose statistic has no select', () => {
+        const { ui } = startDetected({})
+        const orphan = document.createElement('input')
+        orphan.type = 'hidden'
+        orphan.name = 'manualOverride.attackBonus99'
+        orphan.value = '+5'
+        document.body.append(orphan)
+        changeLevel('5')
+        expect(overrideInput('attackBonus99')).toBeNull()
         ui.destroy()
     })
 
