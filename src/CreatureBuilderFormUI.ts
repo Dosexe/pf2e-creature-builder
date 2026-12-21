@@ -8,7 +8,7 @@ import { type RoadmapCollection, Statistics } from '@/Keys'
 import type { SpellListCollection } from '@/spellcasting/model/spellList'
 import { DEFAULT_CREATURE_SIZE } from '@/systems/creatureSizes'
 import { getCreatureSystem } from '@/systems/getCreatureSystem'
-import { statisticValues } from '@/Values'
+import { scaleStrikeDamage, statisticValues } from '@/Values'
 import {
     type ActorIwr,
     availableIwrModifiers,
@@ -32,6 +32,7 @@ import {
     displayEditedNumber,
     isStrikeDie,
     manualOverrideKey,
+    parseSignedInteger,
     parseStrikeDamage,
     STRIKE_DICE,
 } from './manualValues'
@@ -90,6 +91,8 @@ interface CreatureBuilderFormConfig {
     creatureRoadmaps: RoadmapCollection
     spellLists: SpellListCollection
     detectedStats: DetectedStats
+    /** Exact values between tiers, keyed by statistic, as manual-override text. */
+    detectedOverrides?: Record<string, string>
     detectedTraits: string[]
     detectedSize?: string
     detectedLoreSkills: LoreSkill[]
@@ -187,6 +190,7 @@ class CreatureBuilderFormUI {
     }
     private readonly spellLists: { [key: string]: { name: string } }
     private readonly detectedStats: DetectedStats
+    private readonly detectedOverrides: Record<string, string>
     private readonly detectedTraits: string[]
     private readonly detectedSize: string
     private readonly detectedLoreSkills: LoreSkill[]
@@ -211,6 +215,8 @@ class CreatureBuilderFormUI {
     private iwrPointerTimer: ReturnType<typeof setTimeout> | undefined
     private iwrCollapseTimer: ReturnType<typeof setTimeout> | undefined
     private iwrLevel = '1'
+    /** Level the stat preview last showed, so overrides can scale from it. */
+    private previewLevel: string | undefined
     private traits: string[] = []
     private selectedDropdownIndex: number = -1
 
@@ -295,6 +301,7 @@ class CreatureBuilderFormUI {
         this.monsterCreatureRoadmaps = config.creatureRoadmaps
         this.spellLists = config.spellLists
         this.detectedStats = config.detectedStats
+        this.detectedOverrides = config.detectedOverrides ?? {}
         this.detectedTraits = config.detectedTraits
         this.detectedSize = config.detectedSize ?? DEFAULT_CREATURE_SIZE
         this.detectedLoreSkills = config.detectedLoreSkills
@@ -592,8 +599,29 @@ class CreatureBuilderFormUI {
             }
         }
 
+        this.applyDetectedOverrides()
         this.applyAllStatHighlights()
         this.updateStatPreview()
+    }
+
+    /**
+     * Keep the creature's exact values where they fall between tiers.
+     * They become manual overrides, so Manual Input is turned on to show them.
+     * A later render restores its own controls instead.
+     */
+    private applyDetectedOverrides(): void {
+        if (this.preservedControls) return
+        let applied = false
+        for (const [field, value] of Object.entries(this.detectedOverrides)) {
+            if (!this.queryById(`creatureBuilder${field}`)) continue
+            this.restoreManualOverride(manualOverrideKey(field), value)
+            applied = true
+        }
+        if (!applied) return
+
+        const show = this.queryById<HTMLInputElement>('toggleBadges')
+        const manual = this.queryById<HTMLInputElement>('toggleManualInput')
+        if (manual && (show?.checked ?? true)) manual.checked = true
     }
 
     private applyDetectedSize(): void {
@@ -2244,6 +2272,7 @@ class CreatureBuilderFormUI {
         if (!levelSelect) return
 
         const level = levelSelect.value
+        this.previewLevel = level
 
         this.updatePreviewRoadmapLevel(level)
         this.updatePreviewAbilityScores(level)
@@ -2569,6 +2598,59 @@ class CreatureBuilderFormUI {
                 `input[name="${CSS.escape(manualOverrideKey(field))}"]`,
             )
             ?.remove()
+    }
+
+    /**
+     * Keep each manual value the same distance from its tier at the new level,
+     * as copied attacks do. A damage formula keeps its die size.
+     * A value whose tier has no table entry at either level is cleared.
+     */
+    private scaleOverridesForLevel(from: string | undefined, to: string): void {
+        if (from === to) return
+        for (const input of Array.from(
+            this.root.querySelectorAll<HTMLInputElement>(
+                'input[name^="manualOverride."]',
+            ),
+        )) {
+            const field = input.name.slice(manualOverrideKey('').length)
+            const scaled =
+                from === undefined
+                    ? undefined
+                    : this.scaledOverride(field, input.value, from, to)
+            if (scaled === undefined) input.remove()
+            else input.value = scaled
+        }
+    }
+
+    private scaledOverride(
+        field: string,
+        value: string,
+        from: string,
+        to: string,
+    ): string | undefined {
+        const badge = this.root.querySelector<HTMLElement>(
+            `.stat-value-badge[data-override-field="${CSS.escape(field)}"]`,
+        )
+        const stat = badge?.dataset.statBadge ?? field
+        const select = badge
+            ? this.selectForBadge(badge)
+            : this.queryById<HTMLSelectElement>(`creatureBuilder${field}`)
+        if (!select) return undefined
+        const tier = select.value
+
+        if (stat === Statistics.strikeDamage) {
+            const table = statisticValues[Statistics.strikeDamage]
+            if (!table[from]?.[tier] || !table[to]?.[tier]) return undefined
+            return scaleStrikeDamage(from, to, tier, tier, value)
+        }
+
+        const system = getCreatureSystem()
+        const before = system.numericValue(stat, from, tier)
+        const after = system.numericValue(stat, to, tier)
+        const current = parseSignedInteger(value)
+        if (before === undefined || after === undefined) return undefined
+        if (current === undefined) return undefined
+        return displayEditedNumber(stat, String(current + after - before))
     }
 
     private clearAllOverrides(): void {
@@ -2969,7 +3051,10 @@ class CreatureBuilderFormUI {
         ) as HTMLSelectElement
         if (levelSelect) {
             levelSelect.addEventListener('change', () => {
-                this.clearAllOverrides()
+                this.scaleOverridesForLevel(
+                    this.previewLevel,
+                    this.currentLevel(),
+                )
                 this.updateStatPreview()
             })
         }

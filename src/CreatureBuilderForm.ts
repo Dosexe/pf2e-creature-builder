@@ -45,7 +45,11 @@ import {
     Statistics,
     skillSlug,
 } from './Keys'
-import { manualOverrideNumber, manualOverrideText } from './manualValues'
+import {
+    displayEditedNumber,
+    manualOverrideNumber,
+    manualOverrideText,
+} from './manualValues'
 import {
     movementActorUpdate,
     readActorSenses,
@@ -497,6 +501,9 @@ export class CreatureBuilderForm extends HandlebarsApplicationMixin(
             creatureRoadmaps: RoadMapRegistry.getInstance().getAllRoadmaps(),
             spellLists: getCreatureSystem().spellLists(),
             detectedStats: this.useDefaultLevel ? {} : this.detectActorStats(),
+            detectedOverrides: this.useDefaultLevel
+                ? {}
+                : this.detectActorOverrides(),
             detectedTraits: this.detectTraits(),
             detectedSize: this.detectSize(),
             detectedLoreSkills: this.detectLoreSkills(),
@@ -1315,18 +1322,29 @@ export class CreatureBuilderForm extends HandlebarsApplicationMixin(
         }
     }
 
-    detectActorStats(): Record<string, DetectedStatValue> {
-        const detected: Record<string, DetectedStatValue> = {}
-
+    /** Creature level used for stat detection: the actor's level, if the tables have it. */
+    private detectionLevel(): string {
         const actorLevel = String(
             foundry.utils.getProperty(
                 this.actor,
                 'system.details.level.value',
             ) ?? DefaultCreatureLevel,
         )
-        const clampedLevel = Levels.includes(actorLevel)
-            ? actorLevel
-            : DefaultCreatureLevel
+        return Levels.includes(actorLevel) ? actorLevel : DefaultCreatureLevel
+    }
+
+    /**
+     * Numbers the actor actually has for each table statistic, keyed by statistic.
+     * A statistic the actor leaves unset is left out.
+     */
+    private actorStatValues(): Partial<Record<Statistics, number>> {
+        const values: Partial<Record<Statistics, number>> = {}
+        const read = (path: string): number | undefined => {
+            const value = foundry.utils.getProperty(this.actor, path)
+            return value === undefined || value === null
+                ? undefined
+                : Number(value)
+        }
 
         const abilityStats = [
             Statistics.str,
@@ -1337,48 +1355,18 @@ export class CreatureBuilderForm extends HandlebarsApplicationMixin(
             Statistics.cha,
         ]
         for (const stat of abilityStats) {
-            const path = actorFields[stat]
-            const value = foundry.utils.getProperty(this.actor, path)
-            if (value !== undefined && value !== null) {
-                detected[stat] = detectStatLevel(
-                    stat,
-                    clampedLevel,
-                    Number(value),
-                )
-            }
+            const value = read(actorFields[stat])
+            if (value !== undefined) values[stat] = value
         }
 
-        const hp = foundry.utils.getProperty(
-            this.actor,
-            'system.attributes.hp.max',
-        )
-        if (hp !== undefined && hp !== null && Number(hp) > 0) {
-            detected[Statistics.hp] = detectHPLevel(clampedLevel, Number(hp))
-        }
+        const hp = read('system.attributes.hp.max')
+        if (hp !== undefined && hp > 0) values[Statistics.hp] = hp
 
-        const perception = foundry.utils.getProperty(
-            this.actor,
-            'system.perception.mod',
-        )
-        if (perception !== undefined && perception !== null) {
-            detected[Statistics.per] = detectStatLevel(
-                Statistics.per,
-                clampedLevel,
-                Number(perception),
-            )
-        }
+        const perception = read('system.perception.mod')
+        if (perception !== undefined) values[Statistics.per] = perception
 
-        const ac = foundry.utils.getProperty(
-            this.actor,
-            'system.attributes.ac.value',
-        )
-        if (ac !== undefined && ac !== null && Number(ac) > 0) {
-            detected[Statistics.ac] = detectStatLevel(
-                Statistics.ac,
-                clampedLevel,
-                Number(ac),
-            )
-        }
+        const ac = read('system.attributes.ac.value')
+        if (ac !== undefined && ac > 0) values[Statistics.ac] = ac
 
         const saveStats = [
             { stat: Statistics.fort, path: 'system.saves.fortitude.value' },
@@ -1386,25 +1374,48 @@ export class CreatureBuilderForm extends HandlebarsApplicationMixin(
             { stat: Statistics.wil, path: 'system.saves.will.value' },
         ]
         for (const save of saveStats) {
-            const value = foundry.utils.getProperty(this.actor, save.path)
-            if (value !== undefined && value !== null) {
-                detected[save.stat] = detectStatLevel(
-                    Statistics.per,
-                    clampedLevel,
-                    Number(value),
-                ) // Uses same scale as perception
-            }
+            const value = read(save.path)
+            if (value !== undefined) values[save.stat] = value
         }
 
         for (const skillStat of getCreatureSystem().skills()) {
             const skillValue = this.authoredSkillModifier(skillSlug(skillStat))
             if (skillValue !== undefined && skillValue > 0) {
-                detected[skillStat] = detectStatLevel(
-                    skillStat,
-                    clampedLevel,
-                    skillValue,
-                )
+                values[skillStat] = skillValue
             }
+        }
+
+        return values
+    }
+
+    /** Closest creature-building tier for one of the actor's statistics. */
+    private detectTier(
+        stat: Statistics,
+        level: string,
+        value: number,
+    ): Options {
+        if (stat === Statistics.hp) return detectHPLevel(level, value)
+        if (
+            stat === Statistics.fort ||
+            stat === Statistics.ref ||
+            stat === Statistics.wil
+        ) {
+            // Saves use the same scale as perception
+            return detectStatLevel(Statistics.per, level, value)
+        }
+        return detectStatLevel(stat, level, value)
+    }
+
+    detectActorStats(): Record<string, DetectedStatValue> {
+        const detected: Record<string, DetectedStatValue> = {}
+        const clampedLevel = this.detectionLevel()
+
+        for (const [stat, value] of Object.entries(this.actorStatValues())) {
+            detected[stat] = this.detectTier(
+                stat as Statistics,
+                clampedLevel,
+                value,
+            )
         }
 
         // Detect Spellcasting (check if actor has any spellcasting entries)
@@ -1426,6 +1437,29 @@ export class CreatureBuilderForm extends HandlebarsApplicationMixin(
         }
 
         return detected
+    }
+
+    /**
+     * Exact values for the actor's statistics that fall between table tiers.
+     * Each one is keyed by statistic and formatted as a manual override,
+     * so the form keeps a +2 instead of snapping it to the closest tier.
+     * A value that equals its tier's table value is left out.
+     */
+    detectActorOverrides(): Record<string, string> {
+        const overrides: Record<string, string> = {}
+        const level = this.detectionLevel()
+        const system = getCreatureSystem()
+
+        for (const [key, value] of Object.entries(this.actorStatValues())) {
+            const stat = key as Statistics
+            if (!Number.isInteger(value)) continue
+            const tier = this.detectTier(stat, level, value)
+            if (system.numericValue(stat, level, tier) === value) continue
+            const display = displayEditedNumber(stat, String(value))
+            if (display !== undefined) overrides[stat] = display
+        }
+
+        return overrides
     }
 
     /**
