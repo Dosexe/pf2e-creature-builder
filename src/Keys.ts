@@ -163,10 +163,7 @@ export enum SpellcastingAttribute {
 // ============================================================================
 
 export type RoadmapValue =
-    | Options
-    | MagicalTradition
-    | CasterType
-    | SpellcastingAttribute
+    Options | MagicalTradition | CasterType | SpellcastingAttribute
 
 /** Internal roadmap format - maps Statistics keys to options or spellcasting enums */
 export type Roadmap = Record<string, RoadmapValue>
